@@ -39,14 +39,30 @@ if ([string]::IsNullOrWhiteSpace($Destination)) {
 $ProgressPreference = "SilentlyContinue"
 
 $triple = "x86_64-pc-windows-msvc"
+# Tauri resolves `externalBin` by the Rust target triple. A MinGW build
+# (`x86_64-pc-windows-gnu`) needs the very same sing-box binary under that
+# name, so both are kept in sync.
+$aliasTriples = @("x86_64-pc-windows-gnu")
 $assetName = "sing-box-$Version-windows-amd64.zip"
 $url = "https://github.com/SagerNet/sing-box/releases/download/v$Version/$assetName"
 $target = Join-Path $Destination "sing-box-$triple.exe"
+
+function Sync-Aliases {
+    param([string]$Source, [string]$Directory)
+    foreach ($alias in $aliasTriples) {
+        $aliasPath = Join-Path $Directory "sing-box-$alias.exe"
+        if ((-not (Test-Path $aliasPath)) -or ((Get-Item $aliasPath).Length -ne (Get-Item $Source).Length)) {
+            Copy-Item $Source $aliasPath -Force
+            Write-Host "Also installed for $alias -> $aliasPath"
+        }
+    }
+}
 
 if ((Test-Path $target) -and -not $Force) {
     $existing = (& $target version 2>$null | Select-Object -First 1)
     if ($existing -match [regex]::Escape($Version)) {
         Write-Host "sing-box $Version already present at $target"
+        Sync-Aliases -Source $target -Directory $Destination
         exit 0
     }
     Write-Host "Existing binary does not match $Version, re-downloading"
@@ -76,6 +92,7 @@ try {
         throw "unexpected version reported by the binary: $reported"
     }
     Write-Host "Installed $reported -> $target"
+    Sync-Aliases -Source $target -Directory $Destination
 }
 finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

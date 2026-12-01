@@ -107,6 +107,16 @@ pub fn run() {
                     let data = bootstrap.data.lock().await;
                     let settings = data.model.settings.clone();
                     drop(data);
+                    bootstrap.logs.client(
+                        vpn_backend::logs::Level::Info,
+                        format!(
+                            "SlapVPN {} started; core: {}; data: {}",
+                            env!("CARGO_PKG_VERSION"),
+                            bootstrap.core_binary.display(),
+                            bootstrap.paths.root_display()
+                        ),
+                        settings.log.level,
+                    );
                     if settings.start_minimized {
                         if let Some(window) = bootstrap_window.get_webview_window("main") {
                             let _ = window.hide();

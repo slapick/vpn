@@ -161,7 +161,8 @@ URL подписки в файл **не пишется**: только `url_hint
 ### Требования
 
 - Windows 10/11 x86_64
-- [Rust](https://rustup.rs) stable (MSVC toolchain) + Visual Studio Build Tools («Desktop development with C++»)
+- [Rust](https://rustup.rs) stable: MSVC-тулчейн + Visual Studio Build Tools («Desktop development with C++»)
+  **или** MinGW-w64 (см. раздел «Сборка без Visual Studio»)
 - Node.js 20+ и npm
 - WebView2 Runtime (в Windows 11 уже установлен)
 - PowerShell 7 (или Windows PowerShell 5.1) для скриптов
@@ -183,7 +184,47 @@ npm ci
 npm run tauri build
 ```
 
-Результат: `apps/desktop/src-tauri/target/release/bundle/nsis/SlapVPN_0.1.0_x64-setup.exe`.
+Результат (каталог `target` принадлежит workspace, поэтому он в корне репозитория):
+
+```text
+target\release\vpn-desktop.exe                        — само приложение
+target\release\bundle\nsis\SlapVPN_0.1.0_x64-setup.exe — установщик
+```
+
+### Сборка без Visual Studio (MinGW)
+
+MSVC-тулчейн ставить необязательно: проект собирается и связывается MinGW-w64. Это удобно,
+если на машине нет Visual Studio Build Tools.
+
+```powershell
+# 1. инструменты (один раз)
+winget install BrechtSanders.WinLibs.POSIX.UCRT
+rustup toolchain install stable-x86_64-pc-windows-gnu
+
+# 2. ядро и зависимости
+./scripts/fetch-sing-box.ps1     # положит sidecar и для msvc-, и для gnu-триплета
+cd apps/desktop
+npm ci
+
+# 3. сборка (RUSTUP_TOOLCHAIN переопределяет rust-toolchain.toml)
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:LOCALAPPDATA\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\mingw64\bin;$env:PATH"
+$env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-gnu"
+npm run tauri build
+```
+
+Проверено на этом репозитории: установщик собирается за ~2 минуты, приложение запускается и
+работает (окно + трей + ядро). Для релизных сборок всё же предпочтителен MSVC-путь из CI.
+
+### Готовый установщик из GitHub Actions
+
+Собирать локально не обязательно — CI уже собрал установщик:
+
+```powershell
+# через GitHub CLI
+gh run download -R slapick/vpn -n slapvpn-installer -D .\dist\installer
+
+# или: Actions → последний успешный run → Artifacts → slapvpn-installer
+```
 
 ### Разработка
 
@@ -239,6 +280,89 @@ npm run build
 - `geoip:private` разворачивается в список приватных CIDR — без сетевого запроса;
 - `geoip:ru` тянет `geoip-ru.srs` с базового URL из настроек (можно заменить на зеркало);
 - split tunneling (списки «только через VPN» / «только напрямую») имеет приоритет **выше** групп.
+
+
+---
+
+## Проверка после установки
+
+Ниже — короткий приёмочный сценарий. Нужна настоящая подписка (vless/vmess/ss/trojan/hy2 или
+sing-box JSON); для проверки маршрутизации удобно, когда в подписке есть узлы в разных странах.
+
+### 1. Запуск и вид
+
+1. Установите `SlapVPN_0.1.0_x64-setup.exe` (SmartScreen: «Подробнее» → «Выполнить всё равно» —
+   установщик не подписан).
+2. Запустите **SlapVPN**: окно + иконка в трее, статус «Отключено».
+
+### 2. Подписка
+
+1. **Подписки → Добавить**, вставьте URL, «Добавить».
+2. В карточке появятся «N серверов», формат (base64/sing-box JSON) и, если провайдер отдаёт
+   `subscription-userinfo`, — полоса трафика и дата окончания.
+3. **Маршрутизация → Dry-run**: в JSON должны быть ваши узлы, `selector "proxy"`, `urltest "auto"`,
+   правила групп и `dns`.
+
+### 3. Прокси-режим (без прав администратора)
+
+1. На главной выберите сервер и нажмите кнопку питания.
+2. Статус → **Connected**; на плитках побегут скорости.
+3. Проверка, что трафик реально идёт через прокси:
+
+   ```powershell
+   curl.exe -x http://127.0.0.1:2080 https://api.ipify.org    # IP сервера
+   curl.exe https://api.ipify.org                              # ваш реальный IP
+   ```
+
+### 4. TUN-режим
+
+1. **Настройки** → включите TUN → «Перезапустить с правами администратора» (UAC).
+2. Подключитесь. Проверка:
+
+   ```powershell
+   Get-NetAdapter | Where-Object InterfaceDescription -match "sing-box"
+   curl.exe https://api.ipify.org        # без -x, уже через VPN
+   ```
+
+3. Отключитесь — адаптер должен исчезнуть (`Get-NetAdapter` снова пуст), интернет вернуться.
+
+### 5. Split tunneling и правила
+
+1. **Маршрутизация**: включите split tunneling, в «Только напрямую» добавьте `curl.exe`.
+2. Подключитесь и повторите `curl.exe -x http://127.0.0.1:2080 https://api.ipify.org` — должен
+   вернуться **ваш** IP, а не IP сервера.
+3. Для доменов: группа «Direct» с правилом `*.ru` — в dry-run появится
+   `{"domain_suffix":[".ru"],"outbound":"direct"}`.
+
+### 6. Kill-switch
+
+1. Включите kill-switch, подключитесь (нужен запуск от администратора).
+2. Завершите `sing-box.exe` через Диспетчер задач — клиент покажет ошибку, а исходящий трафик
+   будет заблокирован:
+
+   ```powershell
+   netsh advfirewall firewall show rule name="VpnClient KillSwitch (block)"
+   ```
+
+3. Снимите правило: отключите клиент (или «Отключить» в трее) — правило удаляется автоматически.
+
+### 7. Служебное
+
+| Что | Как проверить |
+|---|---|
+| Логи | экран «Журнал», переключение уровня Info/Debug/Trace |
+| Файлы логов | `%APPDATA%\com.slapick.vpn\logs\client.log` (+ `.1.log` …) |
+| Секреты | `cmdkey /list` содержит запись `slapick`; в `state.json` URL нет |
+| Автозапуск | включите в настройках, перезайдите в Windows |
+| Трей | закройте окно — приложение остаётся в трее, «Quit» завершает процесс |
+| Полный сброс | закройте клиент, удалите `%APPDATA%\com.slapick.vpn` |
+
+### Если что-то не работает
+
+- «`sing-box.exe not found`» — запустите `scripts\fetch-sing-box.ps1` (или задайте `VPN_SINGBOX_BIN`).
+- «TUN mode requires administrator rights» — перезапустите клиент от администратора.
+- Порт занят — смените порт mixed-прокси в настройках (по умолчанию 2080) и перезапустите ядро.
+- Подписка не грузится — проверьте URL в браузере; клиент не умеет качать подписку через прокси.
 
 ---
 
