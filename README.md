@@ -101,6 +101,9 @@ service::stop_core
 status = Stopped
 ```
 
+Подробное описание слоёв, жизненного цикла ядра и принятых решений — в
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ### Крейты и зависимости
 
 | Крейт / пакет | Роль | Почему |
