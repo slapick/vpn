@@ -1,0 +1,23 @@
+[package]
+name = "vpn-backend"
+description = "Core process backend (sing-box sidecar), structured logging and traffic statistics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+vpn-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+async-trait = "0.1"
+futures-util = "0.3"
+tokio-tungstenite = "0.24"
+
+[dev-dependencies]
+tempfile = "3"
