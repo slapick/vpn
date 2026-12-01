@@ -98,6 +98,7 @@ pub fn run() {
             tray::setup(&handle, Arc::clone(&state))?;
 
             let bootstrap = Arc::clone(&state);
+            let bootstrap_window = handle.clone();
             tauri::async_runtime::spawn(async move {
                 let _ = backend.cleanup_stale_firewall_rules().await;
                 let _ = service::probe_core(&bootstrap).await;
@@ -106,6 +107,11 @@ pub fn run() {
                     let data = bootstrap.data.lock().await;
                     let settings = data.model.settings.clone();
                     drop(data);
+                    if settings.start_minimized {
+                        if let Some(window) = bootstrap_window.get_webview_window("main") {
+                            let _ = window.hide();
+                        }
+                    }
                     if settings.connect_on_start {
                         if let Err(err) = service::start_core(&bootstrap).await {
                             bootstrap.logs.client(

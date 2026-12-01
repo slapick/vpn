@@ -13,6 +13,7 @@
 |---|---|
 | `cargo test -p vpn-core` | 45 тестов, зелёные |
 | `cargo test -p vpn-backend` | 10 тестов, зелёные |
+| `cargo test -p vpn-desktop` | 3 теста (снимки, merge, Credential Manager), зелёные |
 | `cargo clippy -p vpn-core -p vpn-backend --all-targets -- -D warnings` | чисто |
 | `cargo fmt --all -- --check` | чисто |
 | `svelte-check` + `vite build` | 0 ошибок, бандл собирается |
