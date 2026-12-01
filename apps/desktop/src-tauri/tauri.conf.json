@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SlapVPN",
+  "version": "0.1.0",
+  "identifier": "com.slapick.vpn",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "SlapVPN",
+        "width": 1080,
+        "height": 760,
+        "minWidth": 940,
+        "minHeight": 640,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true,
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "slapick",
+    "copyright": "MIT licensed. sing-box is GPL-3.0-or-later, see licenses.",
+    "category": "Utility",
+    "shortDescription": "VPN client with sing-box core, subscriptions and routing",
+    "longDescription": "SlapVPN is a Windows VPN/proxy client built on Tauri. It manages several subscriptions, generates a sing-box configuration, runs the bundled sing-box executable and lets the user route traffic by process, domain and geoip.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "resources/licenses": "licenses"
+    },
+    "externalBin": ["binaries/sing-box"],
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "languages": ["English", "Russian"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

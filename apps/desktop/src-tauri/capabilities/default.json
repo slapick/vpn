@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capabilities used by the main window. Every privileged action (core process, firewall, elevation) is executed in Rust and exposed through explicit commands.",
+  "windows": ["main"],
+  "permissions": ["core:default", "autostart:default"]
+}

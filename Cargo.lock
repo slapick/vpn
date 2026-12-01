@@ -4376,6 +4376,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "futures-util",
+ "pretty_assertions",
  "serde",
  "serde_json",
  "tempfile",
