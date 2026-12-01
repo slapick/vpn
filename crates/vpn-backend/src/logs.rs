@@ -299,7 +299,19 @@ impl LogStore {
     }
 
     /// Appends an entry, masking secrets unless the level is Trace.
+    ///
+    /// The user selected level also acts as a filter: `Info` keeps only
+    /// `info`/`warn`/`error` lines, `Debug` adds `debug`, and `Trace`
+    /// stores everything verbatim.
     pub fn push(&self, mut entry: LogEntry, level: LogLevel) {
+        let too_verbose = match level {
+            LogLevel::Info => matches!(entry.level, Level::Debug | Level::Trace),
+            LogLevel::Debug => matches!(entry.level, Level::Trace),
+            LogLevel::Trace => false,
+        };
+        if too_verbose {
+            return;
+        }
         if level != LogLevel::Trace {
             entry.message = mask(&entry.message);
         }
@@ -415,6 +427,19 @@ mod tests {
         let tail = store.tail(5);
         assert_eq!(tail.len(), 5);
         assert_eq!(tail[4].message, "line 99");
+    }
+
+    #[test]
+    fn info_level_filters_debug_and_trace_lines() {
+        let store = LogStore::new(16);
+        store.client(Level::Debug, "debug detail", LogLevel::Info);
+        store.client(Level::Trace, "trace detail", LogLevel::Info);
+        store.client(Level::Info, "kept", LogLevel::Info);
+        assert_eq!(store.len(), 1);
+
+        let store = LogStore::new(16);
+        store.client(Level::Debug, "debug detail", LogLevel::Debug);
+        assert_eq!(store.len(), 1);
     }
 
     #[test]
