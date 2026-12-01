@@ -1,0 +1,33 @@
+# Rust
+/target/
+**/target/
+*.pdb
+
+# Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+
+# Tauri build output
+/apps/desktop/src-tauri/target/
+/apps/desktop/src-tauri/gen/
+
+# Bundled sing-box sidecar is downloaded by scripts/fetch-sing-box.ps1,
+# never committed (GPL-3.0 binary, distributed with the installer, not the repo).
+/apps/desktop/src-tauri/binaries/*.exe
+/apps/desktop/src-tauri/binaries/*.zip
+
+# Runtime data
+*.log
+*.log.*
+.env
+.env.*
+
+# Editors / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
