@@ -22,8 +22,7 @@ use crate::{
 pub fn decode_base64_text(input: &str) -> Result<String> {
     let cleaned: String = input.chars().filter(|c| !c.is_whitespace()).collect();
     let trimmed = cleaned.trim_end_matches('=');
-    let engines: [&GeneralPurpose; 4] =
-        [&STANDARD, &URL_SAFE, &STANDARD_NO_PAD, &URL_SAFE_NO_PAD];
+    let engines: [&GeneralPurpose; 4] = [&STANDARD, &URL_SAFE, &STANDARD_NO_PAD, &URL_SAFE_NO_PAD];
     for engine in engines {
         if let Ok(bytes) = engine.decode(trimmed.as_bytes()) {
             if let Ok(text) = String::from_utf8(bytes) {

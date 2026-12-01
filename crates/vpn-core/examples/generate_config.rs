@@ -8,6 +8,8 @@
 //! sing-box.exe check -c config.json
 //! ```
 
+#![allow(clippy::field_reassign_with_default)]
+
 use vpn_core::{
     config::{generate, ClashApi, ConfigOptions},
     model::{default_routing_groups, AppSettings, LogLevel, Outbound},
@@ -28,7 +30,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_param("tls", serde_json::json!({"enabled": true})),
     ];
 
+    // `--tun` switches the generated config to TUN mode so the smoke test can
+    // validate both inbound shapes.
+    let tun = std::env::args().any(|arg| arg == "--tun");
+
     let mut settings = AppSettings::default();
+    settings.tun_enabled = tun;
+    settings.dns.through_vpn = tun;
     settings.log.level = LogLevel::Info;
     settings.split_tunnel.enabled = true;
     settings.split_tunnel.vpn_only = vec!["firefox.exe".to_string()];

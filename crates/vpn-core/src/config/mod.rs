@@ -498,6 +498,7 @@ pub fn validate(config: &Value) -> Result<()> {
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
     use crate::model::{RoutingGroup, RoutingRule, RuleTarget};

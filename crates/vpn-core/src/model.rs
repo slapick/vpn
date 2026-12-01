@@ -657,10 +657,11 @@ impl DnsConfig {
 }
 
 /// Verbosity of the client log.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogLevel {
     /// Key events only, no secrets.
+    #[default]
     Info,
     /// Details with masked URLs/keys.
     Debug,
@@ -676,12 +677,6 @@ impl LogLevel {
             Self::Debug => "debug",
             Self::Trace => "trace",
         }
-    }
-}
-
-impl Default for LogLevel {
-    fn default() -> Self {
-        Self::Info
     }
 }
 
@@ -853,19 +848,14 @@ impl AppSettings {
     ///
     /// Unknown (future) versions are rejected by [`Self::validate`] rather than
     /// silently downgraded.
-    pub fn migrate(self) -> Self {
-        let mut settings = self;
-        // No migrations yet; the match documents the pattern for the future.
-        match settings.schema_version {
-            0 => {
-                settings.schema_version = SCHEMA_VERSION;
-            }
-            _ => {}
+    ///
+    /// No migrations exist yet; this is the single place that will grow when
+    /// the schema changes.
+    pub fn migrate(mut self) -> Self {
+        if self.schema_version == 0 {
+            self.schema_version = SCHEMA_VERSION;
         }
-        if settings.schema_version == 0 {
-            settings.schema_version = SCHEMA_VERSION;
-        }
-        settings
+        self
     }
 
     /// Semantic validation performed before a config is generated.
