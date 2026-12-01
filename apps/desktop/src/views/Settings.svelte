@@ -11,7 +11,7 @@
 
   $effect(() => {
     if (!initialized && store.snapshot) {
-      draft = structuredClone(store.snapshot.settings);
+      draft = $state.snapshot(store.snapshot.settings);
       initialized = true;
     }
   });
@@ -24,7 +24,7 @@
 
   function reset() {
     if (!store.snapshot) return;
-    draft = structuredClone(store.snapshot.settings);
+    draft = $state.snapshot(store.snapshot.settings);
     dirty = false;
   }
 
@@ -337,6 +337,12 @@
     flex-direction: row;
     align-items: center;
     gap: 14px;
+  }
+
+  /* `.spread` alone would be overridden by the column direction of `.field`. */
+  .field.spread {
+    flex-direction: row;
+    align-items: center;
   }
 
   .field-title {

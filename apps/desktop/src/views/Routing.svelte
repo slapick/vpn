@@ -24,8 +24,8 @@
 
   $effect(() => {
     if (!initialized && store.snapshot) {
-      groups = structuredClone(store.snapshot.groups);
-      split = structuredClone(store.snapshot.settings.split_tunnel);
+      groups = $state.snapshot(store.snapshot.groups);
+      split = $state.snapshot(store.snapshot.settings.split_tunnel);
       drafts = Object.fromEntries(
         groups.map((group) => [group.id, { kind: "domain_suffix" as RuleKind, value: "" }]),
       );
@@ -40,17 +40,12 @@
   ];
 
   function toTarget(value: string): RuleTarget {
-    if (value === "proxy") return { proxy: null };
-    if (value === "direct") return { direct: null };
-    if (value === "block") return { block: null };
+    if (value === "proxy" || value === "direct" || value === "block") return value;
     return { outbound: value };
   }
 
   function fromTarget(target: RuleTarget): string {
-    if ("proxy" in target) return "proxy";
-    if ("direct" in target) return "direct";
-    if ("block" in target) return "block";
-    return target.outbound;
+    return typeof target === "string" ? target : target.outbound;
   }
 
   function markDirty() {
@@ -122,8 +117,8 @@
 
   function reset() {
     if (!store.snapshot) return;
-    groups = structuredClone(store.snapshot.groups);
-    split = structuredClone(store.snapshot.settings.split_tunnel);
+    groups = $state.snapshot(store.snapshot.groups);
+    split = $state.snapshot(store.snapshot.settings.split_tunnel);
     dirty = false;
   }
 

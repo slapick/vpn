@@ -50,9 +50,11 @@ export function relativeTime(unixSeconds: number | null | undefined): string {
 }
 
 export function targetLabel(target: import("./types").RuleTarget): string {
-  if ("proxy" in target) return "VPN";
-  if ("direct" in target) return "Direct";
-  if ("block" in target) return "Block";
+  if (typeof target === "string") {
+    if (target === "proxy") return "VPN";
+    if (target === "direct") return "Direct";
+    return "Block";
+  }
   return target.outbound;
 }
 

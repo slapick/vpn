@@ -41,11 +41,9 @@ export interface OutboundView {
 }
 
 export type RuleKind = "process" | "domain" | "domain_suffix" | "ip_cidr" | "geo_ip";
-export type RuleTarget =
-  | { proxy: null }
-  | { direct: null }
-  | { block: null }
-  | { outbound: string };
+// serde uses external tagging: unit variants are plain strings,
+// `Outbound(tag)` becomes an object.
+export type RuleTarget = "proxy" | "direct" | "block" | { outbound: string };
 
 export interface RoutingRule {
   id: string;
