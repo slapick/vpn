@@ -162,28 +162,91 @@ fn param<'a>(query: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .filter(|value| !value.is_empty())
 }
 
-fn split_host_port(authority: &str, kind: &str) -> Result<(String, u16)> {
+/// Host plus the port information needed by sing-box.
+struct HostPorts {
+    host: String,
+    /// First (or only) port; used for the tag and for protocols without
+    /// port hopping.
+    first_port: u16,
+    /// Present when the link specifies port hopping (`443,8443` or
+    /// `1000-2000`), which maps to sing-box `server_ports`.
+    list: Option<Vec<String>>,
+}
+
+fn split_host_ports(authority: &str, kind: &str) -> Result<HostPorts> {
     let authority = authority.trim();
     if authority.is_empty() {
         return Err(invalid(kind, "empty host"));
     }
-    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+    // Several providers append a path after the port
+    // (`hysteria2://auth@host:443/?sni=...`); it is not part of the authority.
+    let authority = authority.split(['/', '?']).next().unwrap_or(authority);
+    let (host, port_spec) = if let Some(rest) = authority.strip_prefix('[') {
         let (host, tail) = rest
             .split_once(']')
             .ok_or_else(|| invalid(kind, "unterminated IPv6 literal"))?;
-        let port = tail.trim_start_matches(':');
-        (host.to_string(), port)
+        (host.to_string(), tail.trim_start_matches(':'))
     } else {
         match authority.rsplit_once(':') {
             Some((host, port)) => (host.to_string(), port),
             None => return Err(invalid(kind, "missing port")),
         }
     };
-    let port: u16 = port.parse().map_err(|_| invalid(kind, "invalid port"))?;
-    if host.is_empty() || port == 0 {
+    if host.is_empty() || port_spec.is_empty() {
         return Err(invalid(kind, "empty host or port"));
     }
-    Ok((host, port))
+    let (first_port, list) =
+        parse_port_spec(port_spec).ok_or_else(|| invalid(kind, "invalid port"))?;
+    Ok(HostPorts {
+        host,
+        first_port,
+        list,
+    })
+}
+
+fn split_host_port(authority: &str, kind: &str) -> Result<(String, u16)> {
+    let ports = split_host_ports(authority, kind)?;
+    Ok((ports.host, ports.first_port))
+}
+
+/// Parses `443`, `443,8443` or `1000-2000`.
+///
+/// Returns the first port and, for port hopping, the sing-box `server_ports`
+/// representation where ranges use a colon (`1000:2000`).
+fn parse_port_spec(raw: &str) -> Option<(u16, Option<Vec<String>>)> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let hopping = raw.contains(',') || raw.contains('-');
+    let mut ports = Vec::new();
+    let mut first: Option<u16> = None;
+    for token in raw.split(',') {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        if let Some((start, end)) = token.split_once('-') {
+            let start: u16 = start.trim().parse().ok()?;
+            let end: u16 = end.trim().parse().ok()?;
+            if start == 0 || end < start {
+                return None;
+            }
+            first.get_or_insert(start);
+            ports.push(format!("{start}:{end}"));
+        } else {
+            let port: u16 = token.parse().ok()?;
+            if port == 0 {
+                return None;
+            }
+            first.get_or_insert(port);
+            // sing-box only accepts `start:end` ranges in `server_ports`; a
+            // bare port is rejected with "bad port range".
+            ports.push(format!("{port}:{port}"));
+        }
+    }
+    let first = first?;
+    Some((first, if hopping { Some(ports) } else { None }))
 }
 
 fn invalid(kind: &str, reason: &str) -> CoreError {
@@ -224,6 +287,56 @@ fn apply_tls(outbound: &mut Outbound, enabled: bool, server_name: Option<&str>, 
         tls.insert("insecure".into(), Value::Bool(true));
     }
     outbound.params.insert("tls".into(), Value::Object(tls));
+}
+
+/// Adds `tls.alpn` from a comma separated link parameter (`alpn=h2,http/1.1`).
+fn insert_alpn(outbound: &mut Outbound, alpn: Option<&str>) {
+    let Some(alpn) = alpn else {
+        return;
+    };
+    let values: Vec<Value> = alpn
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| Value::String(value.to_string()))
+        .collect();
+    if values.is_empty() {
+        return;
+    }
+    if let Some(tls) = outbound
+        .params
+        .get_mut("tls")
+        .and_then(Value::as_object_mut)
+    {
+        tls.insert("alpn".into(), Value::Array(values));
+    }
+}
+
+/// Enables uTLS.
+///
+/// sing-box's REALITY implementation requires uTLS; plain TLS only benefits
+/// from it when the link actually carries a fingerprint.
+fn insert_utls(outbound: &mut Outbound, fingerprint: &str) {
+    if let Some(tls) = outbound
+        .params
+        .get_mut("tls")
+        .and_then(Value::as_object_mut)
+    {
+        tls.insert(
+            "utls".into(),
+            json!({ "enabled": true, "fingerprint": fingerprint }),
+        );
+    }
+}
+
+/// sing-box expects raw (unpadded) base64url for REALITY keys, while some
+/// providers paste standard base64.
+fn normalize_b64(value: &str) -> String {
+    value
+        .trim()
+        .trim_end_matches('=')
+        .replace('+', "-")
+        .replace('/', "_")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -341,7 +454,13 @@ fn parse_vless(rest: &str) -> Result<Outbound> {
     if let Some(flow) = param(&query, "flow") {
         insert(&mut outbound, "flow", json!(flow));
     }
+    if let Some(encoding) =
+        param(&query, "packetEncoding").or_else(|| param(&query, "packet_encoding"))
+    {
+        insert(&mut outbound, "packet_encoding", json!(encoding));
+    }
 
+    let is_reality = security == "reality";
     let tls_enabled = matches!(security, "tls" | "xtls" | "reality");
     apply_tls(
         &mut outbound,
@@ -349,21 +468,22 @@ fn parse_vless(rest: &str) -> Result<Outbound> {
         sni.or(transport_host).or(Some(&host)),
         truthy(param(&query, "allowInsecure")) || truthy(param(&query, "insecure")),
     );
+    insert_alpn(&mut outbound, param(&query, "alpn"));
 
-    if let Some(fingerprint) = param(&query, "fp") {
-        let utls = json!({ "enabled": true, "fingerprint": fingerprint });
-        if let Some(tls) = outbound
-            .params
-            .get_mut("tls")
-            .and_then(Value::as_object_mut)
-        {
-            tls.insert("utls".into(), utls);
-        }
+    // REALITY cannot work without uTLS, so a missing `fp` falls back to the
+    // same default the mainstream clients use instead of producing a config
+    // that fails the handshake at runtime.
+    let fingerprint = param(&query, "fp");
+    if is_reality || fingerprint.is_some() {
+        insert_utls(&mut outbound, fingerprint.unwrap_or("chrome"));
     }
 
-    if security == "reality" {
-        let public_key = param(&query, "pbk").unwrap_or_default();
-        let short_id = param(&query, "sid").unwrap_or_default();
+    if is_reality {
+        let public_key = normalize_b64(param(&query, "pbk").unwrap_or_default());
+        if public_key.is_empty() {
+            return Err(invalid("vless", "reality link without a public key (pbk)"));
+        }
+        let short_id = normalize_b64(param(&query, "sid").unwrap_or_default());
         if let Some(tls) = outbound
             .params
             .get_mut("tls")
@@ -525,6 +645,7 @@ fn parse_trojan(rest: &str) -> Result<Outbound> {
         sni.or(transport_host).or(Some(&host)),
         truthy(param(&query, "allowInsecure")) || truthy(param(&query, "insecure")),
     );
+    insert_alpn(&mut outbound, param(&query, "alpn"));
     apply_transport(&mut outbound, network, header_type, path, transport_host);
     Ok(outbound)
 }
@@ -537,21 +658,50 @@ fn parse_hysteria2(rest: &str) -> Result<Outbound> {
     let tail = split_tail(rest);
     let (userinfo, authority) = split_userinfo(tail.body);
     let auth = percent_decode(userinfo.ok_or_else(|| invalid("hysteria2", "missing auth"))?);
-    let (host, port) = split_host_port(authority, "hysteria2")?;
+    let ports = split_host_ports(authority, "hysteria2")?;
     let query = tail.query;
     let sni = param(&query, "sni").or_else(|| param(&query, "peer"));
 
-    let tag = tag_or_default(tail.fragment.as_deref(), "hysteria2", &host, port);
-    let mut outbound = Outbound::new(tag.clone(), "hysteria2")
-        .with_endpoint(host.clone(), port)
-        .with_display_name(tag);
+    // Port hopping: `host:443,8443`, `host:1000-2000` or `?mport=`.
+    let mut server_ports = ports.list.clone();
+    if let Some(spec) = param(&query, "mport").or_else(|| param(&query, "ports")) {
+        if let Some((_, Some(list))) = parse_port_spec(spec) {
+            server_ports = Some(list);
+        }
+    }
+
+    let tag = tag_or_default(
+        tail.fragment.as_deref(),
+        "hysteria2",
+        &ports.host,
+        ports.first_port,
+    );
+    let mut outbound = Outbound::new(tag.clone(), "hysteria2").with_display_name(tag);
+    match server_ports {
+        Some(list) => {
+            outbound.server = Some(ports.host.clone());
+            insert(&mut outbound, "server_ports", json!(list));
+        }
+        None => {
+            outbound = outbound.with_endpoint(ports.host.clone(), ports.first_port);
+        }
+    }
     insert(&mut outbound, "password", json!(auth));
     apply_tls(
         &mut outbound,
         true,
-        sni.or(Some(&host)),
+        sni.or(Some(&ports.host)),
         truthy(param(&query, "insecure")),
     );
+    insert_alpn(&mut outbound, param(&query, "alpn"));
+    for (param_name, key) in [("up", "up_mbps"), ("down", "down_mbps")] {
+        if let Some(value) = param(&query, param_name) {
+            let digits: String = value.chars().take_while(char::is_ascii_digit).collect();
+            if let Ok(mbps) = digits.parse::<u64>() {
+                insert(&mut outbound, key, json!(mbps));
+            }
+        }
+    }
     if let Some(obfs) = param(&query, "obfs") {
         let obfs_password = param(&query, "obfs-password").unwrap_or_default();
         insert(
@@ -668,6 +818,64 @@ mod tests {
         assert_eq!(outbound.params["tls"]["insecure"], true);
         assert_eq!(outbound.params["obfs"]["type"], "salamander");
         assert_eq!(outbound.params["obfs"]["password"], "xyz");
+    }
+
+    #[test]
+    fn parses_hysteria2_with_trailing_slash() {
+        let outbound =
+            parse_link("hysteria2://auth@h.example:8443/?sni=h.example&insecure=0#H").unwrap();
+        assert_eq!(outbound.server.as_deref(), Some("h.example"));
+        assert_eq!(outbound.port, Some(8443));
+        assert_eq!(outbound.params["tls"]["server_name"], "h.example");
+    }
+
+    #[test]
+    fn parses_hysteria2_port_hopping() {
+        let outbound =
+            parse_link("hysteria2://auth@h.example:443,8443,9443/?sni=h.example#Hop").unwrap();
+        assert_eq!(outbound.params["server_ports"][0], "443:443");
+        assert_eq!(outbound.params["server_ports"][2], "9443:9443");
+        assert!(outbound.port.is_none());
+        assert_eq!(outbound.tag, "Hop");
+    }
+
+    #[test]
+    fn parses_hysteria2_port_range_and_mport() {
+        let ranged = parse_link("hysteria2://auth@h.example:1000-2000#Range").unwrap();
+        assert_eq!(ranged.params["server_ports"][0], "1000:2000");
+        assert!(ranged.port.is_none());
+
+        let mport = parse_link("hysteria2://auth@h.example:443?mport=20000-30000#M").unwrap();
+        assert_eq!(mport.params["server_ports"][0], "20000:30000");
+    }
+
+    #[test]
+    fn reality_without_fingerprint_enables_utls() {
+        let outbound = parse_link(
+            "vless://uuid@r.example:443?security=reality&pbk=PUB_KEY_%3D&sid=ab&sni=www.example",
+        )
+        .unwrap();
+        assert_eq!(outbound.params["tls"]["utls"]["enabled"], true);
+        assert_eq!(outbound.params["tls"]["utls"]["fingerprint"], "chrome");
+        // padding is stripped: sing-box expects raw base64url
+        assert_eq!(outbound.params["tls"]["reality"]["public_key"], "PUB_KEY_");
+        assert_eq!(outbound.params["tls"]["server_name"], "www.example");
+    }
+
+    #[test]
+    fn reality_without_public_key_is_rejected() {
+        assert!(parse_link("vless://uuid@r.example:443?security=reality&sni=a.example").is_err());
+    }
+
+    #[test]
+    fn parses_alpn_and_packet_encoding() {
+        let outbound = parse_link(
+            "vless://uuid@a.example:443?security=tls&alpn=h2%2Chttp%2F1.1&sni=a.example&packetEncoding=xudp",
+        )
+        .unwrap();
+        assert_eq!(outbound.params["tls"]["alpn"][0], "h2");
+        assert_eq!(outbound.params["tls"]["alpn"][1], "http/1.1");
+        assert_eq!(outbound.params["packet_encoding"], "xudp");
     }
 
     #[test]

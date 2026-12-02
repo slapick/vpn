@@ -4372,7 +4372,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vpn-backend"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -4389,7 +4389,7 @@ dependencies = [
 
 [[package]]
 name = "vpn-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "pretty_assertions",
@@ -4401,7 +4401,7 @@ dependencies = [
 
 [[package]]
 name = "vpn-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "keyring",

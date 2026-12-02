@@ -1,4 +1,4 @@
-﻿//! Best-effort kill switch built on Windows Firewall.
+//! Best-effort kill switch built on Windows Firewall.
 //!
 //! This is deliberately a *thin* wrapper around `netsh advfirewall`: the MVP
 //! does not ship a kernel driver or a WFP callout. Consequences (documented in
@@ -13,8 +13,6 @@
 
 use std::path::Path;
 
-use tokio::process::Command;
-
 use crate::backend::{BackendError, Result};
 
 /// Name of the outbound block rule.
@@ -23,7 +21,7 @@ pub const BLOCK_RULE: &str = "VpnClient KillSwitch (block)";
 pub const ALLOW_RULE: &str = "VpnClient KillSwitch (allow core)";
 
 async fn netsh(args: &[String]) -> Result<String> {
-    let output = Command::new("netsh")
+    let output = crate::process::hidden_command("netsh")
         .args(args)
         .output()
         .await

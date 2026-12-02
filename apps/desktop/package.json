@@ -1,7 +1,7 @@
 {
   "name": "slapvpn-ui",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "SlapVPN user interface (Svelte 5 + Tauri 2)",
   "license": "MIT",

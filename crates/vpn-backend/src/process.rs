@@ -31,11 +31,25 @@ use crate::{
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Grace period for the core to exit after stdin is closed.
-const GRACEFUL_STOP: Duration = Duration::from_secs(3);
+///
+/// sing-box 1.11 does not treat stdin EOF as a shutdown signal, so in practice
+/// this is a short courtesy wait before the process is terminated.
+const GRACEFUL_STOP: Duration = Duration::from_secs(2);
 /// Grace period after `taskkill /F`.
 const FORCED_STOP: Duration = Duration::from_secs(2);
 /// How long the core may take to open the Clash API.
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Builds a command that never opens a console window.
+///
+/// `netsh`, `taskkill` and `sing-box version` are console programs; spawning
+/// them without `CREATE_NO_WINDOW` makes a black window flash over the GUI.
+pub fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
+}
 
 struct Inner {
     pid: u32,
@@ -157,7 +171,7 @@ impl CoreBackend for SingBoxProcessBackend {
             return Err(BackendError::BinaryMissing(request.binary.clone()));
         }
 
-        let mut command = Command::new(&request.binary);
+        let mut command = hidden_command(&request.binary);
         command
             .arg("run")
             .arg("-c")
@@ -168,8 +182,6 @@ impl CoreBackend for SingBoxProcessBackend {
             .stderr(Stdio::piped())
             .env("NO_COLOR", "1")
             .kill_on_drop(false);
-        #[cfg(windows)]
-        command.creation_flags(CREATE_NO_WINDOW);
 
         let mut child = command
             .spawn()
@@ -348,11 +360,11 @@ impl CoreBackend for SingBoxProcessBackend {
         // Fallback: the sidecar ignored EOF. TerminateProcess would skip the
         // TUN teardown, so this is logged loudly.
         self.logs.client(
-            Level::Warn,
-            "graceful stop timed out, terminating the core process",
+            Level::Debug,
+            "core did not exit on stdin EOF (expected for sing-box 1.11), terminating it",
             self.current_log_level(),
         );
-        let status = Command::new("taskkill")
+        let status = hidden_command("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .status()
             .await
@@ -435,7 +447,7 @@ where
 pub async fn probe_binary(binary: &std::path::Path) -> Result<String> {
     let output = timeout(
         Duration::from_secs(10),
-        Command::new(binary).arg("version").output(),
+        hidden_command(binary).arg("version").output(),
     )
     .await
     .map_err(|_| BackendError::Other("core version check timed out".into()))?

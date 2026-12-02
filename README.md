@@ -11,7 +11,7 @@
 
 | Проверка | Результат |
 |---|---|
-| `cargo test -p vpn-core` | 45 тестов, зелёные |
+| `cargo test -p vpn-core` | 51 тест, зелёные |
 | `cargo test -p vpn-backend` | 11 тестов, зелёные |
 | `cargo test -p vpn-desktop` | 3 теста (снимки, merge, Credential Manager), зелёные |
 | `cargo clippy -p vpn-core -p vpn-backend --all-targets -- -D warnings` | чисто |
@@ -47,7 +47,7 @@
 | Подписки | несколько подписок, автоопределение формата (sing-box JSON / base64-список ссылок), объединение, разрешение конфликтов имён, ручное и автоматическое обновление, история снимков (5 шт.), `subscription-userinfo` → трафик и срок на главной |
 | Протоколы | vless (включая reality), vmess, shadowsocks, trojan, hysteria2; импорт любых проксирующих outbound-ов из native JSON |
 | Маршрутизация | группы правил с приоритетом (drag-and-drop), правила «процесс / домен / суффикс / IP-CIDR / geoip», per-app split tunneling, dry-run |
-| Ядро | bundled `sing-box.exe`, запуск/остановка/reload, корректная остановка закрытием stdin, живой лог с маскированием секретов |
+| Ядро | bundled `sing-box.exe`, запуск/остановка/reload, остановка через EOF stdin и принудительное завершение через 2 с, живой лог с маскированием секретов |
 | TUN | переключатель, `auto_route` + `strict_route`, запрос UAC, остановка со снятием маршрутов |
 | DNS | переключатель «DNS через VPN», DoH по умолчанию (`1.1.1.1`), свой сервер |
 | Kill-switch | best-effort через Windows Firewall (см. ограничения MVP) |
