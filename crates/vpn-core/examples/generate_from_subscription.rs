@@ -18,7 +18,9 @@ use vpn_core::{
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::args().nth(1).ok_or("usage: generate_from_subscription <file>")?;
+    let path = std::env::args()
+        .nth(1)
+        .ok_or("usage: generate_from_subscription <file>")?;
     let body = std::fs::read_to_string(&path)?;
     let parsed = subscription::parse(&body)?;
 

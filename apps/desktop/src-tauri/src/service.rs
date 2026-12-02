@@ -339,7 +339,8 @@ async fn arm_kill_switch(state: &AppState, log_level: LogLevel) {
 pub async fn select_outbound(state: &AppState, tag: &str) -> Result<()> {
     {
         let mut data = state.data.lock().await;
-        if !data.outbounds.iter().any(|outbound| outbound.tag == tag) {
+        let is_auto = tag == vpn_core::model::DEFAULT_TAGS.auto;
+        if !is_auto && !data.outbounds.iter().any(|outbound| outbound.tag == tag) {
             bail!("unknown outbound '{tag}'");
         }
         data.model.settings.selected_outbound = Some(tag.to_string());

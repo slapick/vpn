@@ -98,6 +98,9 @@
         if (tag) void store.run(() => api.selectOutbound(tag), { snapshot: true });
       }}
     >
+      {#if (snapshot?.outbounds.length ?? 0) > 0}
+        <option value="auto">Авто — самый быстрый из доступных</option>
+      {/if}
       {#each snapshot?.outbounds ?? [] as outbound (outbound.tag)}
         <option value={outbound.tag}>
           {outbound.label} — {outbound.kind} · {outbound.endpoint}

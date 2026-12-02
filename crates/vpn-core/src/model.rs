@@ -159,6 +159,8 @@ pub struct DefaultTags {
     pub direct: &'static str,
     /// Reject outbound.
     pub block: &'static str,
+    /// Automatic (lowest latency) group.
+    pub auto: &'static str,
 }
 
 /// The reserved tags, kept in one place so the generator and the validators
@@ -167,7 +169,19 @@ pub const DEFAULT_TAGS: DefaultTags = DefaultTags {
     proxy: "proxy",
     direct: "direct",
     block: "block",
+    auto: "auto",
 };
+
+/// `true` when the tag belongs to a client-generated outbound.
+pub fn is_reserved_tag(tag: &str) -> bool {
+    [
+        DEFAULT_TAGS.proxy,
+        DEFAULT_TAGS.direct,
+        DEFAULT_TAGS.block,
+        DEFAULT_TAGS.auto,
+    ]
+    .contains(&tag)
+}
 
 /// Protocol independent representation of a single proxy endpoint.
 ///

@@ -85,7 +85,7 @@ pub fn generate(options: &ConfigOptions<'_>) -> Result<Value> {
         DEFAULT_TAGS.proxy,
         DEFAULT_TAGS.direct,
         DEFAULT_TAGS.block,
-        "auto",
+        DEFAULT_TAGS.auto,
     ] {
         if tags.contains(reserved) {
             return Err(CoreError::InvalidConfig(format!(
@@ -141,20 +141,22 @@ pub fn generate_pretty(options: &ConfigOptions<'_>) -> Result<String> {
 }
 
 fn build_outbounds(options: &ConfigOptions<'_>) -> Result<Vec<Value>> {
-    let default_tag = crate::library::resolve_default(
-        options.outbounds,
-        options.settings.selected_outbound.as_deref(),
-    )
-    .map(|outbound| outbound.tag.clone())
-    .ok_or_else(|| CoreError::InvalidConfig("no outbound to select".into()))?;
-
     let node_tags: Vec<String> = options
         .outbounds
         .iter()
         .map(|outbound| outbound.tag.clone())
         .collect();
 
-    let mut selector_targets = vec!["auto".to_string()];
+    // "auto" is a valid default: the selector then follows the latency probe.
+    let default_tag = options
+        .settings
+        .selected_outbound
+        .clone()
+        .filter(|tag| tag == DEFAULT_TAGS.auto || node_tags.iter().any(|node| node == tag))
+        .or_else(|| node_tags.first().cloned())
+        .ok_or_else(|| CoreError::InvalidConfig("no outbound to select".into()))?;
+
+    let mut selector_targets = vec![DEFAULT_TAGS.auto.to_string()];
     selector_targets.extend(node_tags.iter().cloned());
 
     let mut outbounds = Vec::with_capacity(options.outbounds.len() + 4);
@@ -167,7 +169,7 @@ fn build_outbounds(options: &ConfigOptions<'_>) -> Result<Vec<Value>> {
     }));
     outbounds.push(json!({
         "type": "urltest",
-        "tag": "auto",
+        "tag": DEFAULT_TAGS.auto,
         "outbounds": node_tags,
         "url": "https://www.gstatic.com/generate_204",
         "interval": "5m",
@@ -613,6 +615,21 @@ mod tests {
         assert_eq!(inbounds[1]["type"], "tun");
         assert_eq!(inbounds[1]["auto_route"], true);
         assert_eq!(inbounds[1]["strict_route"], true);
+    }
+
+    #[test]
+    fn auto_can_be_the_selector_default() {
+        let outbounds = vec![node("a"), node("b")];
+        let mut settings = AppSettings::default();
+        settings.selected_outbound = Some("auto".to_string());
+        let config = generate(&options(&outbounds, &[], &settings)).unwrap();
+        assert_eq!(config["outbounds"][0]["default"], "auto");
+        assert!(config["outbounds"][0]["outbounds"][0] == "auto");
+
+        // A stale selection falls back to the first node.
+        settings.selected_outbound = Some("gone".to_string());
+        let config = generate(&options(&outbounds, &[], &settings)).unwrap();
+        assert_eq!(config["outbounds"][0]["default"], "a");
     }
 
     #[test]

@@ -154,14 +154,20 @@ pub fn rebuild_outbounds(data: &mut AppData, paths: &AppPaths) {
     let MergeOutcome { outbounds, .. } = library::merge_outbounds(sources);
     data.outbounds = outbounds;
 
-    let selected = data
-        .model
-        .settings
-        .selected_outbound
-        .clone()
-        .filter(|tag| data.outbounds.iter().any(|outbound| &outbound.tag == tag));
-    data.model.settings.selected_outbound =
-        selected.or_else(|| data.outbounds.first().map(|outbound| outbound.tag.clone()));
+    let auto = vpn_core::model::DEFAULT_TAGS.auto;
+    let selected =
+        data.model.settings.selected_outbound.clone().filter(|tag| {
+            tag == auto || data.outbounds.iter().any(|outbound| &outbound.tag == tag)
+        });
+    // Without an explicit choice, follow the latency probe instead of pinning
+    // the first node: providers regularly ship individual dead nodes.
+    data.model.settings.selected_outbound = selected.or_else(|| {
+        if data.outbounds.is_empty() {
+            None
+        } else {
+            Some(auto.to_string())
+        }
+    });
 }
 
 /// Reads the snapshot history of a subscription, oldest first.
@@ -244,6 +250,10 @@ mod tests {
         rebuild_outbounds(&mut data, &paths);
         assert_eq!(data.outbounds.len(), 1);
         assert_eq!(data.outbounds[0].tag, "A");
-        assert_eq!(data.model.settings.selected_outbound.as_deref(), Some("A"));
+        // No explicit selection: the client follows the "auto" group.
+        assert_eq!(
+            data.model.settings.selected_outbound.as_deref(),
+            Some(vpn_core::model::DEFAULT_TAGS.auto)
+        );
     }
 }
